@@ -95,6 +95,21 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   #scores button { width: 46px; height: 50px; }
   .nav { width: 34px; }
 }
+@media (max-width: 480px) {
+  #bar { gap: 8px; padding-left: 8px; padding-right: 8px; }
+  #tabs { gap: 0; }
+  #tabs button { padding: 6px 7px; }
+  #progress-text { display: none; }
+  #who { padding: 8px 10px; max-width: 30vw; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* slideshow */
+.show-start { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; max-width: 520px; margin: 0 auto; }
+#show-go { font-size: 18px; padding: 14px 28px; border-radius: 12px; }
+#viewer.show #scores, #viewer.show #v-burst, #viewer.show #keys, #viewer.show #v-others { display: none !important; }
+#viewer.show #controls { padding-bottom: max(12px, env(safe-area-inset-bottom)); gap: 24px; }
+#viewer.show .nav { width: 56px; }
+#v-play { font-size: 18px; letter-spacing: -2px; }
 
 /* grid */
 #view-browse { overflow-y: auto; }

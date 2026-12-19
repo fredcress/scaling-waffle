@@ -11,12 +11,14 @@ const S = {
   bursts: new Map(),   // burst id -> its photos, in time order
   status: {},
   view: 'sort',
-  mode: 'sort',      // what the viewer is doing: 'sort' (auto-advance) or 'browse' (lightbox)
+  mode: 'sort',      // what the viewer is doing: 'sort' (auto-advance), 'browse' (lightbox) or 'show' (slideshow, no rating)
   queue: [],
   pos: 0,
   busy: false,
   gridList: [],
   gridShown: 0,
+  playing: false,    // slideshow running
+  showTimer: null,
 };
 const GRID_PAGE = 240;
 
@@ -124,7 +126,8 @@ function fillSenders() {
   }
   const names = [...stats.keys()].sort((a, b) => a.localeCompare(b));
   const leftAll = S.items.filter((it) => !isRated(it)).length;
-  for (const [id, label] of [['#sort-sender', (n, s) => `${n} (${s.left} left)`], ['#browse-sender', (n, s) => `${n} (${s.total})`]]) {
+  const byTotal = (n, s) => `${n} (${s.total})`;
+  for (const [id, label] of [['#sort-sender', (n, s) => `${n} (${s.left} left)`], ['#browse-sender', byTotal], ['#show-sender', byTotal]]) {
     const sel = $(id);
     const keep = sel.value;
     const all = id === '#sort-sender' ? `All guests (${leftAll} left)` : `All guests (${S.items.length})`;
@@ -144,10 +147,8 @@ function placeViewer(overlay) {
   (overlay ? document.body : $('#viewer-home')).appendChild(v);
 }
 
-function buildQueue() {
-  const sender = $('#sort-sender').value;
-  const order = $('#sort-order').value;
-  let list = S.items.filter((it) => !isRated(it) && (!sender || it.s === sender));
+function ordered(list, order) {
+  // 'guest' keeps the server's order: guest, then time taken.
   if (order === 'time') {
     list.sort((a, b) => (a.t || '').localeCompare(b.t || '') || a.id - b.id);
   } else if (order === 'shuffle') {
@@ -156,6 +157,12 @@ function buildQueue() {
       [list[i], list[j]] = [list[j], list[i]];
     }
   }
+  return list;
+}
+
+function buildQueue() {
+  const sender = $('#sort-sender').value;
+  const list = ordered(S.items.filter((it) => !isRated(it) && (!sender || it.s === sender)), $('#sort-order').value);
   S.queue = list.map((it) => it.id);
   S.pos = 0;
   S.mode = 'sort';
@@ -180,6 +187,7 @@ function noPhotosMessage() {
 }
 
 function emptyMessage() {
+  if (S.mode === 'show') return '<p>Nothing to show with these settings.</p>';
   if (S.mode !== 'sort') return '<p>Nothing here.</p>';
   if (!S.items.length) {
     const st = S.status;
@@ -204,6 +212,8 @@ function show() {
   vid.pause();
   $('#stage').classList.remove('flash');
   S.busy = false;
+  clearTimeout(S.showTimer);
+  vid.loop = S.mode !== 'show';  // in a slideshow a video ends and the next item comes up
 
   if (!it) {
     img.hidden = true; vid.hidden = true;
@@ -224,7 +234,12 @@ function show() {
     vid.hidden = false;
     vid.poster = `/preview/${it.id}`;
     vid.src = `/video/${it.id}`;
-    vid.play().catch(() => { /* autoplay with sound refused: the play button is right there */ });
+    if (S.mode !== 'show' || S.playing || !Number($('#show-speed').value)) {
+      vid.play().catch(() => {
+        // Autoplay with sound refused. Sorting: the play button is right there. Slideshow: carry on muted.
+        if (S.mode === 'show' && current() === it) { vid.muted = true; vid.play().catch(() => scheduleNext()); }
+      });
+    }
   } else {
     vid.hidden = true; vid.removeAttribute('src'); vid.load();
     img.hidden = false;
@@ -236,6 +251,7 @@ function show() {
   $('#v-info').classList.toggle('warn', !!flags);
   $('#v-count').textContent = `${S.pos + 1} / ${S.queue.length}`;
   paintRating(it);
+  if (S.mode === 'show' && it.k !== 'v') scheduleNext();
 
   for (let i = 1; i <= 2; i++) {  // warm the next two photos
     const nx = S.byId.get(S.queue[S.pos + i]);
@@ -307,7 +323,7 @@ async function rateMany(items, score) {
 async function bestOfBurst() {
   const it = current();
   const members = burstOf(it);
-  if (!members || S.busy) return;
+  if (!members || S.busy || S.mode === 'show') return;
   const others = members.filter((m) => m !== it && !isRated(m));
   if (!others.length) return;
   const drop = new Set(others.map((m) => m.id));
@@ -337,7 +353,23 @@ async function setRating(it, score, star) {
   }
 }
 
+function pullBurstForward(it) {
+  // Rating one shot of a burst brings up its other unrated shots next, wherever they sit in the
+  // queue (shuffled, or skipped past via the strip), so a burst is rated as a group.
+  const members = burstOf(it);
+  if (!members) return;
+  const i = members.indexOf(it);
+  const todo = members.slice(i + 1).concat(members.slice(0, i)).filter((m) => !isRated(m)).map((m) => m.id);
+  if (!todo.length) return;
+  const drop = new Set(todo);
+  const before = S.queue.slice(0, S.pos).filter((id) => !drop.has(id));
+  const after = S.queue.slice(S.pos + 1).filter((id) => !drop.has(id));
+  S.queue = before.concat([it.id], todo, after);
+  S.pos = before.length;
+}
+
 function advance() {
+  pullBurstForward(current());
   S.busy = true;
   $('#stage').classList.add('flash');
   setTimeout(() => { S.pos += 1; show(); }, 130);
@@ -345,14 +377,14 @@ function advance() {
 
 function rate(score) {
   const it = current();
-  if (!it || S.busy) return;
+  if (!it || S.busy || S.mode === 'show') return;
   setRating(it, score, mine(it)[1]);
   if (S.mode === 'sort') advance();
 }
 
 function toggleStar() {
   const it = current();
-  if (!it || S.busy) return;
+  if (!it || S.busy || S.mode === 'show') return;
   const [score, star] = mine(it);
   const on = !star;
   setRating(it, score != null ? score : (on ? 5 : null), on);  // a super-star with no score counts as a 5
@@ -361,25 +393,29 @@ function toggleStar() {
 
 function clearRating() {
   const it = current();
-  if (it && !S.busy) setRating(it, null, false);
+  if (it && !S.busy && S.mode !== 'show') setRating(it, null, false);
 }
 
 function next() {
   if (S.busy) return;
+  if (S.mode === 'show') { if (S.queue.length) { S.pos = (S.pos + 1) % S.queue.length; show(); } return; }
   const max = S.mode === 'sort' ? S.queue.length : S.queue.length - 1;
   if (S.pos < max) { S.pos += 1; show(); }
 }
 
 function back() {
   if (S.busy) return;
+  if (S.mode === 'show') { if (S.queue.length) { S.pos = (S.pos - 1 + S.queue.length) % S.queue.length; show(); } return; }
   if (S.pos > 0) { S.pos -= 1; show(); }
 }
 
 function closeOverlay() {
   $('#v-vid').pause();
   $('#viewer').hidden = true;
-  $('#viewer').classList.remove('overlay');
+  $('#viewer').classList.remove('overlay', 'show');
+  if (S.mode === 'show') stopShow();
   if (S.view === 'browse') renderGrid(true);
+  if (S.view === 'show') renderShow();
   if (S.view === 'export') renderExport();
 }
 
@@ -388,7 +424,93 @@ function openOverlay(ids, pos) {
   S.pos = pos;
   S.mode = 'browse';
   placeViewer(true);
+  $('#viewer').classList.remove('show');
+  $('#v-play').hidden = true;
   show();
+}
+
+// ------------------------------------------------------------------ slideshow
+
+const SHOW_FILTERS = {
+  all: () => true,
+  top: (it) => anyStar(it) || (avg(it) != null && avg(it) >= 4),
+  star: (it) => anyStar(it),
+  // Leave out what someone rated low and unrated junk; keep one shot per burst.
+  clean: (it) => (avg(it) == null ? !it.q : avg(it) >= 3 || anyStar(it)),
+};
+
+function showList() {
+  const sender = $('#show-sender').value;
+  const filter = SHOW_FILTERS[$('#show-filter').value] || SHOW_FILTERS.all;
+  let list = S.items.filter((it) => (!sender || it.s === sender) && filter(it));
+  if ($('#show-filter').value !== 'all') {
+    const key = (it) => (anyStar(it) ? 10 : 0) + (avg(it) || 0) + (it.sh || 0) / 1e6;
+    const best = new Map();  // burst id -> the member to show
+    for (const it of list) {
+      if (!burstOf(it)) continue;
+      const b = best.get(it.b);
+      if (!b || key(it) > key(b)) best.set(it.b, it);
+    }
+    list = list.filter((it) => !burstOf(it) || best.get(it.b) === it);
+  }
+  return list;
+}
+
+function renderShow() {
+  const list = showList();
+  const vids = list.filter((it) => it.k === 'v').length;
+  $('#show-summary').textContent = list.length
+    ? [list.length - vids ? `${list.length - vids} photo${list.length - vids === 1 ? '' : 's'}` : '',
+      vids ? `${vids} video${vids === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')
+    : 'Nothing matches these settings.';
+  $('#show-go').disabled = !list.length;
+}
+
+function scheduleNext() {
+  clearTimeout(S.showTimer);
+  const secs = Number($('#show-speed').value);
+  if (S.mode !== 'show' || !S.playing || !secs) return;
+  S.showTimer = setTimeout(next, secs * 1000);
+}
+
+function paintPlay() {
+  $('#v-play').textContent = S.playing ? '❚❚' : '▶';
+  $('#v-play').title = S.playing ? 'Pause (space)' : 'Play (space)';
+}
+
+function togglePlay() {
+  S.playing = !S.playing;
+  paintPlay();
+  const it = current(), vid = $('#v-vid');
+  if (it && it.k === 'v') { if (S.playing) vid.play().catch(() => {}); else vid.pause(); }
+  else if (S.playing) scheduleNext();
+  else clearTimeout(S.showTimer);
+}
+
+function startShow() {
+  const list = ordered(showList(), $('#show-order').value);
+  if (!list.length) return;
+  S.queue = list.map((it) => it.id);
+  S.pos = 0;
+  S.mode = 'show';
+  S.playing = Number($('#show-speed').value) > 0;
+  $('#v-vid').muted = false;
+  placeViewer(true);
+  $('#viewer').classList.add('show');
+  $('#v-play').hidden = false;
+  paintPlay();
+  const fs = document.documentElement.requestFullscreen;
+  if (fs) fs.call(document.documentElement).catch(() => { /* not allowed here: the overlay still fills the window */ });
+  show();
+}
+
+function stopShow() {
+  clearTimeout(S.showTimer);
+  S.playing = false;
+  S.mode = 'browse';
+  $('#v-play').hidden = true;
+  $('#v-vid').muted = false;
+  if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
 }
 
 // ------------------------------------------------------------------ browse
@@ -545,12 +667,13 @@ async function pollExport() {
 function setView(view) {
   S.view = view;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
-  for (const v of ['sort', 'browse', 'export']) $(`#view-${v}`).hidden = v !== view;
+  for (const v of ['sort', 'browse', 'show', 'export']) $(`#view-${v}`).hidden = v !== view;
   $('#v-vid').pause();
   if (view === 'sort') { fillSenders(); buildQueue(); }
   else {
     $('#viewer').hidden = true;
     if (view === 'browse') renderGrid(false);
+    if (view === 'show') renderShow();
     if (view === 'export') { renderExport(); pollExport(); }
   }
 }
@@ -583,6 +706,7 @@ async function pollStatus() {
         await loadMedia();
         if (S.view === 'sort') buildQueue();
         if (S.view === 'browse') renderGrid(true);
+        if (S.view === 'show') renderShow();
       }
     }
     updateChrome();
@@ -605,6 +729,15 @@ function wire() {
   $('#v-back').addEventListener('click', back);
   $('#v-next').addEventListener('click', next);
   $('#v-close').addEventListener('click', closeOverlay);
+  $('#v-play').addEventListener('click', togglePlay);
+  $('#v-img').addEventListener('click', () => { if (S.mode === 'show') togglePlay(); });
+  $('#v-vid').addEventListener('ended', () => { if (S.mode === 'show' && S.playing) next(); });
+  for (const id of ['#show-sender', '#show-filter']) $(id).addEventListener('change', renderShow);
+  $('#show-go').addEventListener('click', startShow);
+  document.addEventListener('fullscreenchange', () => {
+    // Leaving full screen with the browser's own Esc ends the slideshow too.
+    if (!document.fullscreenElement && S.mode === 'show' && !$('#viewer').hidden) closeOverlay();
+  });
   $('#v-empty').addEventListener('click', async (e) => {
     const id = e.target.id;
     if (id === 'e-results') setView('export');
@@ -615,7 +748,10 @@ function wire() {
   let touch = null;
   const stage = $('#stage');
   stage.addEventListener('touchstart', (e) => {
-    touch = e.target.tagName === 'VIDEO' ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    const t = e.touches[0];
+    // Swipes work on videos too, except along the bottom where the player's own seek bar sits.
+    const onControls = e.target.tagName === 'VIDEO' && t.clientY > e.target.getBoundingClientRect().bottom - 72;
+    touch = e.touches.length > 1 || onControls ? null : { x: t.clientX, y: t.clientY };
   }, { passive: true });
   stage.addEventListener('touchend', (e) => {
     if (!touch) return;
@@ -635,7 +771,8 @@ function wire() {
     else if (k === 'ArrowRight') next();
     else if (k === 'ArrowLeft' || k === 'z' || k === 'Z') back();
     else if (k === '0' || k === 'Backspace') clearRating();
-    else if (k === 'Escape' && S.mode === 'browse') closeOverlay();
+    else if (k === 'Escape' && S.mode !== 'sort') closeOverlay();
+    else if (k === ' ' && S.mode === 'show') togglePlay();
     else if (k === ' ') { const v = $('#v-vid'); if (!v.hidden) { if (v.paused) v.play(); else v.pause(); } }
     else return;
     e.preventDefault();

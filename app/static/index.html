@@ -12,6 +12,7 @@
   <nav id="tabs">
     <button data-view="sort" class="on">Sort</button>
     <button data-view="browse">Browse</button>
+    <button data-view="show">Show</button>
     <button data-view="export">Results</button>
   </nav>
   <div id="progress" title="Your progress">
@@ -68,6 +69,41 @@
     </div>
     <div id="grid"></div>
     <div id="grid-more"></div>
+  </section>
+
+  <section id="view-show" class="view" hidden>
+    <div class="toolbar">
+      <label>Guest <select id="show-sender"></select></label>
+      <label>Order
+        <select id="show-order">
+          <option value="shuffle">Shuffled</option>
+          <option value="guest">Guest by guest</option>
+          <option value="time">By time taken</option>
+        </select>
+      </label>
+      <label>Show
+        <select id="show-filter">
+          <option value="clean">Everything but the rejects</option>
+          <option value="all">Absolutely everything</option>
+          <option value="top">Top picks (average 4+ or ★)</option>
+          <option value="star">Super-stars only</option>
+        </select>
+      </label>
+      <label>Each photo
+        <select id="show-speed">
+          <option value="3">3 seconds</option>
+          <option value="5" selected>5 seconds</option>
+          <option value="8">8 seconds</option>
+          <option value="0">Until I swipe</option>
+        </select>
+      </label>
+    </div>
+    <div class="show-start">
+      <p id="show-summary" class="big"></p>
+      <p class="muted">No rating buttons, nothing is saved: just the photos, full screen. Videos play to the end with sound.
+        Swipe or ← → to move, tap or space to pause, Esc to stop.</p>
+      <button id="show-go" class="primary">Start the slideshow</button>
+    </div>
   </section>
 
   <section id="view-export" class="view" hidden>
@@ -133,6 +169,7 @@
       <button data-score="5">5</button>
       <button id="v-star" title="Super-star (S)">★</button>
     </div>
+    <button id="v-play" class="nav" title="Pause / play (space)" hidden>❚❚</button>
     <button id="v-next" class="nav" title="Skip (→)">›</button>
   </div>
   <div id="keys" class="muted">1–5 rate · S super-star · B keep only this one of a burst · ← back · → skip · 0 clear</div>

@@ -11,7 +11,7 @@ super-star the best, and send the winners to Immich.
 - Hidden automatically: exact duplicates, the video half of Live Photos, RAW files.
 - Flagged, never hidden: photos that look blurry, very dark, blown out or empty ("Possibly junk" in Browse,
   with a button to rate the whole pile as 1), and bursts of look-alike shots (shown as a strip while sorting;
-  `B` keeps the one on screen and rates the rest 1).
+  rating one brings up the burst's other shots next, `B` keeps the one on screen and rates the rest 1).
 
 ## Install (TrueNAS + Dockge)
 
@@ -32,8 +32,9 @@ To update: push to `main`, then "Update" the stack in Dockge.
 
 | | |
 |---|---|
-| **Sort** | One photo at a time. `1`–`5` rates and moves on, `S` super-stars (counts as a 5 if unrated), `←` back, `→` skip, `0` clears. On a phone: tap the buttons, swipe to skip or go back. |
+| **Sort** | One photo at a time. `1`–`5` rates and moves on, `S` super-stars (counts as a 5 if unrated), `←` back, `→` skip, `0` clears. On a phone: tap the buttons, swipe to skip or go back (on videos too, anywhere above the seek bar). |
 | **Browse** | Grid of everything with both ratings. Filter by guest, top picks, super-stars, disagreements. Click to open and re-rate. |
+| **Show** | Full-screen slideshow for showing the wedding to people, no rating. Pick a guest or all, shuffled / by guest / by time, and what to include (default: everything except low-rated and junk, one shot per burst). Advances every 3, 5 or 8 s or only when you swipe; videos play to the end. Space or tap pauses, Esc stops. |
 | **Results** | Progress per person, the export, and library status / rescan. |
 
 While sorting you don't see the other person's rating; Browse and Results show both.
